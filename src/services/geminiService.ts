@@ -1,6 +1,16 @@
 import { GoogleGenAI } from "@google/genai";
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+// Create the Gemini client lazily so the app still loads when no API key is configured
+// (e.g. a public demo deployment); AI features then fall back to a friendly message.
+let aiClient: GoogleGenAI | null = null;
+function getAI(): GoogleGenAI {
+  if (!aiClient) {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) throw new Error("GEMINI_API_KEY is not configured");
+    aiClient = new GoogleGenAI({ apiKey });
+  }
+  return aiClient;
+}
 const DEFAULT_MODEL = "gemini-3-flash-preview";
 
 export interface ExtractedExpense {
@@ -40,7 +50,7 @@ export async function processInput(input: string, categories: string[]): Promise
   `;
 
   try {
-    const result = await ai.models.generateContent({
+    const result = await getAI().models.generateContent({
       model: DEFAULT_MODEL,
       contents: [{ parts: [{ text: input }] }],
       config: {
@@ -54,6 +64,9 @@ export async function processInput(input: string, categories: string[]): Promise
     return JSON.parse(responseText);
   } catch (error: any) {
     console.error("Gemini Error:", error);
+    if (error?.message?.includes('GEMINI_API_KEY')) {
+      return { type: 'chat', content: "AI features are not enabled on this deployment (no Gemini API key configured)." };
+    }
     if (error?.message?.includes('429') || error?.message?.includes('RESOURCE_EXHAUSTED')) {
       return { type: 'chat', content: "AI monthly/minute quota reached. Please wait a moment before trying again." };
     }
@@ -92,7 +105,7 @@ export async function processAudioInput(audioData: string, mimeType: string, cat
     // Extract base64 data from DataURL if needed
     const base64Data = audioData.includes(',') ? audioData.split(',')[1] : audioData;
 
-    const result = await ai.models.generateContent({
+    const result = await getAI().models.generateContent({
       model: DEFAULT_MODEL,
       contents: [
         {
@@ -118,6 +131,9 @@ export async function processAudioInput(audioData: string, mimeType: string, cat
     return JSON.parse(responseText);
   } catch (error: any) {
     console.error("Gemini Audio Error:", error);
+    if (error?.message?.includes('GEMINI_API_KEY')) {
+      return { type: 'chat', content: "AI features are not enabled on this deployment (no Gemini API key configured)." };
+    }
     if (error?.message?.includes('429') || error?.message?.includes('RESOURCE_EXHAUSTED')) {
       return { type: 'chat', content: "AI audio processing quota reached. Please wait a moment." };
     }
@@ -146,7 +162,7 @@ export async function scanReceipt(imageData: string, categories: string[]): Prom
   try {
     const base64Data = imageData.includes(',') ? imageData.split(',')[1] : imageData;
     
-    const result = await ai.models.generateContent({
+    const result = await getAI().models.generateContent({
       model: DEFAULT_MODEL,
       contents: [
         {
